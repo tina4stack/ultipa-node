@@ -37,9 +37,9 @@ jobs:
           fi
 
       - name: Publish to npm
-        # --access public: the package is scoped (@tina4stack/…), so npm needs it explicit.
-        # --provenance: signs the release via sigstore (needs id-token: write).
-        run: npm publish --provenance --access public
+        # tina4-ultipa is unscoped (public by default). --provenance signs the
+        # release via sigstore (needs id-token: write).
+        run: npm publish --provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 

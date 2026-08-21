@@ -1,5 +1,5 @@
 {
-  "name": "@tina4stack/ultipa",
+  "name": "tina4-ultipa",
   "version": "0.1.0",
   "description": "Thin gRPC client for the Ultipa graph database (ultipa-gqldb) — the Ultipa driver behind Tina4's graph layer",
   "type": "module",

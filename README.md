@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/@tina4stack/ultipa"><img src="https://img.shields.io/npm/v/@tina4stack/ultipa?color=ed5034&label=npm" alt="npm"></a>
+  <a href="https://www.npmjs.com/package/tina4-ultipa"><img src="https://img.shields.io/npm/v/tina4-ultipa?color=ed5034&label=npm" alt="npm"></a>
   <img src="https://img.shields.io/badge/node-%3E%3D18-2f9e44?logo=node.js&logoColor=white" alt="Node">
   <img src="https://img.shields.io/badge/tests-live%20%C2%B7%20no%20mocks-2f9e44" alt="Tests">
   <img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT">
@@ -63,13 +63,13 @@ JavaScript, no native build step.
 ## Install
 
 ```bash
-npm install @tina4stack/ultipa
+npm install tina4-ultipa
 ```
 
 ## Quick start
 
 ```js
-import { UltipaClient } from '@tina4stack/ultipa';
+import { UltipaClient } from 'tina4-ultipa';
 
 // from a URL...
 const db = UltipaClient.fromUrl('ultipa://admin:password@localhost:60061/mygraph');
