@@ -39,7 +39,7 @@ jobs:
       - name: Publish to npm
         # tina4-ultipa is unscoped (public by default). --provenance signs the
         # release via sigstore (needs id-token: write).
-        run: npm publish --provenance
+        run: npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
