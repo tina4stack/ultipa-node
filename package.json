@@ -27,7 +27,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/tina4stack/ultipa-node"
+    "url": "git+https://github.com/tina4stack/ultipa-node.git"
   },
   "homepage": "https://tina4.com",
   "engines": {
