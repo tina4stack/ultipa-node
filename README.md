@@ -112,7 +112,22 @@ and resolve to an `UltipaResult`:
 | `.rowsAffected`, `.dmlStats`, `.warnings` | write metadata |
 
 The result is iterable (`for (const row of res)` yields the `dicts()` objects) and
-exposes a `.length`. Errors: a bad statement rejects with `UltipaError`; an
+exposes a `.length`.
+
+**Large results.** gqldb 6.3 refuses a result too big for one response on the plain
+call ("result set too large, use streaming API"). `query()` then reads it through
+`QueryService.GqlStream` and joins the batches, so a whole-graph read just works;
+a write is never run twice. To work through a large result without holding it all,
+use `stream()`, an async iterator that yields rows as objects a server batch at a
+time:
+
+```js
+for await (const row of db.stream('MATCH (a)-[e]->(b) RETURN e')) {
+  // ...
+}
+```
+
+Errors: a bad statement rejects with `UltipaError`; an
 unreachable host rejects with `UltipaConnectError` within `connectTimeout`, naming
 host, port and elapsed seconds.
 

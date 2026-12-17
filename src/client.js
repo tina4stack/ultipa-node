@@ -3,8 +3,10 @@
  *
  * Auth: SessionService.Login(username, password[, default_graph]) -> session_id,
  * then that id rides every call as the gRPC metadata header `session-id`.
- * Query: QueryService.Gql(GqlRequest) -> GqlResponse. This is the whole surface the
- * Tina4 graph adapter needs; node/edge/traverse are built in GQL on top of query().
+ * Query: QueryService.Gql(GqlRequest) -> GqlResponse, or QueryService.GqlStream for
+ * results too large for one response (the server refuses those on Gql with "result
+ * set too large"). This is the whole surface the Tina4 graph adapter needs;
+ * node/edge/traverse are built in GQL on top of query().
  */
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -16,6 +18,8 @@ import { decode, encode } from './codec.js';
 import { UltipaError, UltipaConnectError } from './errors.js';
 
 export const DEFAULT_PORT = 60061;
+// What the server says on Gql when a result is too big for one response.
+const TOO_LARGE = 'result set too large';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROTO_PATH = join(__dirname, '..', 'proto', 'gqldb.proto');
@@ -55,6 +59,15 @@ export class UltipaResult {
       set_nodes: toNum(d.set_nodes),
       set_edges: toNum(d.set_edges),
     };
+  }
+
+  /** Add the rows of a further streamed batch. */
+  extend(resp) {
+    if (!this.columns.length) this.columns = [...(resp.columns || [])];
+    for (const row of resp.rows || []) this.rows.push((row.values || []).map((v) => decode(v)));
+    this.rowCount = this.rows.length;
+    this.warnings.push(...(resp.warnings || []));
+    return this;
   }
 
   /** Rows as objects keyed by column name. */
@@ -186,14 +199,12 @@ export class UltipaClient {
   }
 
   // -- queries ------------------------------------------------------------
-  /** Run a GQL statement and return an UltipaResult. Rejects on error. */
-  async query(gql, { params = null, graph = undefined, readOnly = true, timeout = null } = {}) {
-    await this.connect();
+  _request(gql, { params = null, graph = undefined, readOnly = true, timeout = null } = {}) {
     const parameters = Object.entries(params || {}).map(([name, value]) => ({
       name,
       value: encode(value),
     }));
-    const req = {
+    return {
       gql,
       graph_name: graph !== undefined ? graph : this.graph,
       parameters,
@@ -201,15 +212,76 @@ export class UltipaClient {
       read_only: readOnly,
       timeout: timeout ? parseInt(timeout, 10) : 0,
     };
-    const resp = await new Promise((resolve, reject) => {
-      const opts = {};
-      if (timeout) opts.deadline = new Date(Date.now() + Number(timeout) * 1000);
-      this._query.Gql(req, this._metadata(), opts, (err, res) => {
-        if (err) reject(wrap(err, 'gql failed'));
-        else resolve(res);
+  }
+
+  _callOptions(timeout) {
+    const opts = {};
+    if (timeout) opts.deadline = new Date(Date.now() + Number(timeout) * 1000);
+    return opts;
+  }
+
+  /**
+   * Run a GQL statement and return an UltipaResult. Rejects on error.
+   *
+   * A read whose result the server will not return in one response ("result set
+   * too large") is run again through GqlStream and its batches joined, so a
+   * whole-graph read just works. A write is never run twice.
+   */
+  async query(gql, { params = null, graph = undefined, readOnly = true, timeout = null } = {}) {
+    await this.connect();
+    const req = this._request(gql, { params, graph, readOnly, timeout });
+    let resp;
+    try {
+      resp = await new Promise((resolve, reject) => {
+        this._query.Gql(req, this._metadata(), this._callOptions(timeout), (err, res) => {
+          if (err) reject(err);
+          else resolve(res);
+        });
       });
-    });
+    } catch (err) {
+      if (readOnly && String((err && err.details) || '').includes(TOO_LARGE)) {
+        return this._collect(req, timeout);
+      }
+      throw wrap(err, 'gql failed');
+    }
     return new UltipaResult(resp);
+  }
+
+  /** The GqlResponse batches of a GqlStream call, one per server batch. */
+  async *_batches(req, timeout) {
+    const call = this._query.GqlStream(req, this._metadata(), this._callOptions(timeout));
+    let done = false;
+    try {
+      for await (const resp of call) yield resp;
+      done = true;
+    } catch (err) {
+      done = true;
+      throw wrap(err, 'gql stream failed');
+    } finally {
+      if (!done) call.cancel(); // the caller stopped early
+    }
+  }
+
+  async _collect(req, timeout) {
+    let result = null;
+    for await (const resp of this._batches(req, timeout)) {
+      result = result ? result.extend(resp) : new UltipaResult(resp);
+    }
+    return result || new UltipaResult({});
+  }
+
+  /**
+   * Run a GQL statement through GqlStream and yield its rows as objects keyed by
+   * column, a server batch at a time - for results too big to hold at once:
+   *
+   *     for await (const row of db.stream('MATCH (a)-[e]->(b) RETURN e')) { ... }
+   */
+  async *stream(gql, { params = null, graph = undefined, readOnly = true, timeout = null } = {}) {
+    await this.connect();
+    const req = this._request(gql, { params, graph, readOnly, timeout });
+    for await (const resp of this._batches(req, timeout)) {
+      yield* new UltipaResult(resp).dicts();
+    }
   }
 
   /** Run a writing GQL statement (readOnly=false). */

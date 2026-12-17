@@ -14,4 +14,4 @@ export { UltipaClient, UltipaResult, DEFAULT_PORT } from './client.js';
 export { UltipaError, UltipaConnectError } from './errors.js';
 export { PropertyType, encode, decode } from './codec.js';
 
-export const version = '0.1.0';
+export const version = '0.3.0';

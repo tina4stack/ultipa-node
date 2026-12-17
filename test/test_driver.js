@@ -162,8 +162,9 @@ async function testMapDecode(db) {
     );
   }
 
-  const known = labelCounts.find((lc) => lc.label === 'Person' || lc.label === 'Company');
-  assert.ok(known, `expected a known label (Person or Company) in ${JSON.stringify(labelCounts.map((l) => l.label))}`);
+  // node-decode inserted this label, so the check needs no seeded data
+  const known = labelCounts.find((lc) => lc.label === VIZ_LABEL);
+  assert.ok(known, `expected the ${VIZ_LABEL} label in ${JSON.stringify(labelCounts.map((l) => l.label))}`);
   assert.strictEqual(typeof known.count, 'number', `known label count must be numeric, got ${JSON.stringify(known.count)}`);
 
   console.log(
@@ -306,6 +307,27 @@ async function testWriteFailsLoud(db) {
   console.log('PASS write-fails-loud');
 }
 
+async function testLargeRead(db) {
+  // 6.3.x refuses a result this size on the plain Gql call ("result set too large,
+  // use streaming API"); query() reads it through GqlStream instead, and stream()
+  // yields it a batch at a time.
+  const n = 25000;
+  const r = await db.query(`UNWIND range(1, ${n}) AS x RETURN x`);
+  assert.strictEqual(r.length, n, `query() rows=${r.length}`);
+  assert.strictEqual(r.rowCount, n, `rowCount=${r.rowCount}`);
+  assert.deepStrictEqual(r.rows[0], [1], JSON.stringify(r.rows[0]));
+  assert.deepStrictEqual(r.rows[n - 1], [n], JSON.stringify(r.rows[n - 1]));
+  let seen = 0;
+  let last = null;
+  for await (const row of db.stream(`UNWIND range(1, ${n}) AS x RETURN x`)) {
+    seen += 1;
+    last = row;
+  }
+  assert.strictEqual(seen, n, `stream() rows=${seen}`);
+  assert.deepStrictEqual(last, { x: n }, JSON.stringify(last));
+  console.log(`PASS large-read        (${n} rows by query() and by stream())`);
+}
+
 async function testConnectTimeout() {
   const started = process.hrtime.bigint();
   let threw = false;
@@ -349,6 +371,7 @@ async function main() {
     await testPathDecode(db);
     await testBlobRoundtrip(db);
     await testWriteFailsLoud(db);
+    await testLargeRead(db);
   } finally {
     await cleanup(db);
     await cleanupViz(db);
